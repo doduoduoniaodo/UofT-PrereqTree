@@ -6,8 +6,13 @@ Interactive prerequisite explorer for ~6,300 UofT courses (St. George, UTM, UTSC
 npm install
 npm run dev     # regenerates public/courses.json from ../backend/data, then starts Vite
 npm test        # parser, equivalents, route finder, layout + smoke tests on the real data
-npm run build
+npm run build   # static site in dist/ — works from any folder on any static host
 ```
+
+**Live site:** https://doduoduoniaodo.github.io/UofT-PrereqTree/ — no install needed.
+`.github/workflows/deploy.yml` tests, builds and publishes it to GitHub Pages on every push to `master`
+(one-time setup: repo **Settings → Pages → Source: GitHub Actions**). To host it elsewhere, upload the
+contents of `dist/`; it must be served over http(s), not opened as a local file.
 
 ## How it works
 
