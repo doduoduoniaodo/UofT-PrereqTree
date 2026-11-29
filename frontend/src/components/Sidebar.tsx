@@ -431,7 +431,7 @@ function MissingRow({
       <StatusIcon status={isDone ? 'completed' : 'unknown'} />
       <div className="min-w-0 flex-1">
         <span className="font-mono text-[13px] font-semibold text-slate-100">{code}</span>
-        <span className="ml-2 text-[10px] text-slate-500">{campusOf(code)} · not in catalog data</span>
+        <span className="ml-2 text-[10px] text-slate-500">{campusOf(code)} · not in current calendars</span>
       </div>
       <DoneButton isDone={isDone} onClick={() => onToggle(code)} />
     </div>

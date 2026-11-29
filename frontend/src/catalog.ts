@@ -14,7 +14,12 @@ export interface RawCourse {
   /** "Recommended Preparation" from the official calendar: suggested, not required */
   recommended: string;
   breadth: string[];
+  /** earlier numbers of this same course ("Previous Course Number" in the calendar) */
+  previous: string[];
 }
+
+/** A course as stored in public/courses.json: empty fields are left out. */
+export type CourseData = Pick<RawCourse, 'code'> & Partial<RawCourse>;
 
 export interface Course extends RawCourse {
   req: Req | null;
@@ -39,6 +44,10 @@ export interface Catalog {
   unlocks: Map<string, string[]>;
   /** course code -> courses that count as the same course for prerequisites (see findEquivalents) */
   equivalents: Map<string, Set<string>>;
+  /** retired course code -> the course it was renumbered to */
+  renamed: Map<string, string>;
+  /** when the calendar data was collected (ISO date), if known */
+  fetchedAt?: string;
 }
 
 const CODE_RE = /[A-Z]{3}[A-Z0-9]\d{2}[HY]\d?/g;
@@ -61,15 +70,47 @@ export const CAMPUS_LABEL: Record<Campus, string> = {
 export async function loadCatalog(): Promise<Catalog> {
   const res = await fetch(`${import.meta.env.BASE_URL}courses.json`);
   if (!res.ok) throw new Error(`Failed to load course data (${res.status})`);
-  const raw: RawCourse[] = await res.json();
-  return buildCatalog(raw);
+  const data: { fetchedAt?: string; courses: CourseData[] } = await res.json();
+  return buildCatalog(data.courses, data.fetchedAt);
 }
 
-export function buildCatalog(raw: RawCourse[]): Catalog {
+/** Course descriptions (a separate, larger file, loaded once the map is usable). */
+export async function loadDescriptions(): Promise<Map<string, string>> {
+  const res = await fetch(`${import.meta.env.BASE_URL}descriptions.json`);
+  if (!res.ok) throw new Error(`Failed to load course descriptions (${res.status})`);
+  return new Map(Object.entries((await res.json()) as Record<string, string>));
+}
+
+/** Fill in the fields public/courses.json leaves out when empty. */
+function normalize(c: CourseData): RawCourse {
+  return {
+    title: '',
+    campus: campusOf(c.code),
+    division: '',
+    description: '',
+    prereq: '',
+    coreq: '',
+    exclusion: '',
+    recommended: '',
+    breadth: [],
+    previous: [],
+    ...c,
+  };
+}
+
+export function buildCatalog(data: CourseData[], fetchedAt?: string): Catalog {
+  const raw = data.map(normalize);
   const known = new Set(raw.map((c) => c.code));
+  // Retired numbers that now belong to exactly one current course: prerequisites that still name
+  // the old number point at the current course instead.
+  const successors = new Map<string, string[]>();
+  for (const r of raw) for (const p of r.previous) if (!known.has(p)) successors.set(p, [...(successors.get(p) ?? []), r.code]);
+  const renamed = new Map([...successors].filter(([, s]) => s.length === 1).map(([p, s]) => [p, s[0]]));
   // "CSC263H" (no campus suffix) -> "CSC263H1" when that exists
   const resolve = (code: string) => {
-    if (known.has(code) || /\d$/.test(code)) return code;
+    if (known.has(code)) return code;
+    if (renamed.has(code)) return renamed.get(code)!;
+    if (/\d$/.test(code)) return code;
     for (const suffix of ['1', '5', '3']) if (known.has(code + suffix)) return code + suffix;
     return code;
   };
@@ -78,7 +119,7 @@ export function buildCatalog(raw: RawCourse[]): Catalog {
   const unlocks = new Map<string, string[]>();
   for (const r of raw) {
     const { req, hasNotes, conditions } = parsePrereq(r.prereq, resolve);
-    const rec = parsePrereq(r.recommended ?? '', resolve);
+    const rec = parsePrereq(r.recommended, resolve);
     const course: Course = {
       ...r,
       req,
@@ -96,7 +137,15 @@ export function buildCatalog(raw: RawCourse[]): Catalog {
       else unlocks.set(code, [r.code]);
     }
   }
-  return { courses, list: [...courses.values()], unlocks, equivalents: findEquivalents(courses) };
+  const equivalents = findEquivalents(courses);
+  // Having taken a course under its old number counts for the current one, and vice versa.
+  for (const [old, now] of renamed) {
+    if (!equivalents.has(old)) equivalents.set(old, new Set());
+    if (!equivalents.has(now)) equivalents.set(now, new Set());
+    equivalents.get(old)!.add(now);
+    equivalents.get(now)!.add(old);
+  }
+  return { courses, list: [...courses.values()], unlocks, equivalents, renamed, fetchedAt };
 }
 
 /**

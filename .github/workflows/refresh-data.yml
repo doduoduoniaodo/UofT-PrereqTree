@@ -1,0 +1,68 @@
+# Re-collects the course data from the UofT academic calendars once a month and opens a pull request
+# when any course changed. Nothing is pushed to master: merging the pull request publishes the new data
+# through deploy.yml.
+# One-time setup: repo Settings -> Actions -> General -> Workflow permissions ->
+# tick "Allow GitHub Actions to create and approve pull requests".
+name: Refresh course data
+
+on:
+  schedule:
+    # 08:23 UTC on the 1st of every month (3:23 or 4:23 in Toronto). Off the hour, when GitHub's
+    # scheduled runs are busiest.
+    - cron: '23 8 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # ~375 calendar pages, one at a time (5-10 minutes). Exits with an error, and so fails the run
+      # before anything is compared or committed, if a calendar's layout changed and courses or
+      # prerequisites can't be read.
+      - name: Collect courses from the calendars
+        run: node backend/scripts/fetch-courses.mjs
+        timeout-minutes: 30
+
+      # Compared before testing so the run page shows what changed even if the tests then fail.
+      - name: Compare with the committed data
+        id: changes
+        run: |
+          git show HEAD:backend/data/courses.json > "$RUNNER_TEMP/committed-courses.json"
+          node backend/scripts/data-changes.mjs "$RUNNER_TEMP/committed-courses.json" backend/data/courses.json > "$RUNNER_TEMP/changes.md"
+          cat "$RUNNER_TEMP/changes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # pretest rebuilds public/courses.json from the new backend/data/courses.json, and
+      # src/data.test.ts checks the real data (course counts, well-known prerequisites, routes).
+      - name: Test the app on the new data
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+
+      - name: Open or update the pull request
+        if: steps.changes.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: backend/data/courses.json
+          branch: data-refresh
+          delete-branch: true
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: Refresh course data from the UofT calendars (${{ steps.changes.outputs.fetched }})
+          title: Refresh course data (${{ steps.changes.outputs.fetched }})
+          body-path: ${{ runner.temp }}/changes.md

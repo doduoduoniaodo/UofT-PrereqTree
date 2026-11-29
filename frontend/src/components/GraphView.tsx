@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Background, Controls, ReactFlow, useNodesInitialized, useReactFlow, type Node, type NodeChangeset } from '@xyflow/react';
-import { Minus, Plus, RotateCcw, Route as RouteIcon, X } from 'lucide-react';
+import { Info, Minus, Plus, RotateCcw, Route as RouteIcon, X } from 'lucide-react';
 import clsx from 'clsx';
 import { courseStatus, type Catalog } from '../catalog';
 import { buildGraph, type GraphExtras, type GraphOptions, type GraphResult } from '../graph';
 import { reasonsFor, type Suggestion } from '../suggest';
 import { offsetFor, placeNodes, reconcileOffsets, type Offset, type Size } from '../placement';
 import { findRoute } from '../path';
-import { nodeTypes } from './nodes';
+import { CourseNode, GroupNode, StatusIcon } from './nodes';
 import { GraphActionsContext } from './graphActions';
-import { StatusIcon } from './nodes';
+
+const nodeTypes = { course: CourseNode, reqgroup: GroupNode };
 
 interface Props {
   catalog: Catalog;
@@ -156,6 +157,7 @@ export function GraphView({
   );
 
   const courseCount = graph.nodes.filter((n) => n.type === 'course').length;
+  const [legendOpen, setLegendOpen] = useState(false);
 
   return (
     <GraphActionsContext.Provider value={actions}>
@@ -219,7 +221,7 @@ export function GraphView({
             </button>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 w-fit">
+        <div className="-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-2 overflow-x-auto px-3 pb-1 whitespace-nowrap [scrollbar-width:none] sm:mx-0 sm:w-fit sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&>*]:shrink-0">
           <div className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 backdrop-blur">
             <span className="px-2.5 text-slate-400">Depth</span>
             <button
@@ -270,9 +272,17 @@ export function GraphView({
         </div>
         </div>
 
-        {/* legend + stats */}
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1.5 rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2 text-[11px] text-slate-400 backdrop-blur">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {/* legend + stats (folded away by default on small screens, where it would cover the map) */}
+        <div className="pointer-events-none absolute bottom-3 left-3 right-16 z-10 w-fit space-y-1.5 rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2 text-[11px] text-slate-400 backdrop-blur sm:right-auto sm:max-w-[calc(100%-5rem)]">
+          <button
+            onClick={() => setLegendOpen((o) => !o)}
+            aria-expanded={legendOpen}
+            className="pointer-events-auto flex items-center gap-1 text-slate-300 hover:text-white sm:hidden"
+          >
+            <Info className="h-3.5 w-3.5" />
+            {legendOpen ? 'Hide legend' : `Legend · ${courseCount} courses`}
+          </button>
+          <div className={clsx('flex-wrap items-center gap-x-3 gap-y-1', legendOpen ? 'flex' : 'hidden sm:flex')}>
             <Legend className="bg-emerald-400">Completed</Legend>
             <Legend className="bg-teal-400">Equivalent done</Legend>
             <Legend className="bg-sky-400">Can take now</Legend>
@@ -304,11 +314,11 @@ export function GraphView({
               other requirements
             </span>
           </div>
-          <div className="text-slate-500">
+          <div className={clsx('text-slate-500', !legendOpen && 'hidden sm:block')}>
             {courseCount} courses
             {graph.prunedAlternatives > 0 && ` · ${graph.prunedAlternatives} alternatives hidden`}
             {opts.showRecommended && ` · ${graph.recommendedShown} recommended`}
-            {graph.hiddenUnlocks > 0 && ` · +${graph.hiddenUnlocks} more postrequisites in the side panel`}
+            {graph.hiddenUnlocks > 0 && ` · +${graph.hiddenUnlocks} more postrequisites in the course details`}
             {' · '}drag to move (its subtree follows) · double-click a course to add it to the map
           </div>
         </div>

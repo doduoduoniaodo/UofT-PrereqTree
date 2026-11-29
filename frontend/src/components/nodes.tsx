@@ -142,4 +142,3 @@ export function GroupNode({ data }: NodeProps<Node<GroupNodeData>>) {
   );
 }
 
-export const nodeTypes = { course: CourseNode, reqgroup: GroupNode };

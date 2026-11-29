@@ -337,10 +337,26 @@ function reqKey(r: Req): string {
   return r.kind === 'course' ? r.code : `${r.kind}(${r.items.map(reqKey).join(',')})`;
 }
 
-/** Resolve codes like "CSC263H" (no campus digit) against the catalog. */
+/**
+ * Resolve codes like "CSC263H" (no campus digit) or a retired number against the catalog.
+ * Two codes can resolve to the same course ("ARH205H1/ ARH305H1" when ARH305H1 was renumbered
+ * to ARH205H1), so duplicates are dropped again and a group left with one item becomes that item.
+ */
 function resolveCodes(r: Req, known: (code: string) => string): Req {
   if (r.kind === 'course') return { ...r, code: known(r.code) };
-  return { ...r, items: r.items.map((i) => resolveCodes(i, known)) };
+  const seen = new Set<string>();
+  const items: Req[] = [];
+  for (const item of r.items.map((i) => resolveCodes(i, known))) {
+    const key = reqKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  if (items.length === 1) {
+    const only = items[0];
+    return r.notes?.length ? { ...only, notes: [...(only.notes ?? []), ...r.notes] } : only;
+  }
+  return { ...r, items };
 }
 
 export function parsePrereq(text: string, resolve: (code: string) => string = (c) => c): ParsedReq {

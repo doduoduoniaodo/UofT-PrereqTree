@@ -91,3 +91,39 @@ describe('recommended preparation', () => {
     expect(courseStatus(cat, 'TGT400H1', new Set())).toBe('available');
   });
 });
+
+describe('renumbered courses ("Previous Course Number")', () => {
+  const cat = catalogOf(
+    course('ABP102Y1', '', '', { previous: ['WDW102Y1', 'JWU100Y1'] }),
+    // still names the retired number
+    course('ABP200H1', 'WDW102Y1'),
+    // a retired number claimed by two current courses is ambiguous: left alone
+    course('NEW101H1', '', '', { previous: ['OLD100Y1'] }),
+    course('NEW102H1', '', '', { previous: ['OLD100Y1'] }),
+    course('XYZ300H1', 'OLD100Y1'),
+    // lists both the current and the retired number of the same course
+    course('ARH205H1', '', '', { previous: ['ARH305H1'] }),
+    course('ANT406H1', 'ANT200Y1, ARH205H1/ ARH305H1'),
+  );
+
+  it('points prerequisites that name the old number at the current course', () => {
+    expect(formatReq(cat.courses.get('ABP200H1')!.req)).toBe('ABP102Y1');
+    expect(cat.unlocks.get('ABP102Y1')).toEqual(['ABP200H1']);
+  });
+
+  it('counts a course taken under its old number, and the other way round', () => {
+    expect(courseStatus(cat, 'ABP102Y1', new Set(['JWU100Y1']))).toBe('equivalent');
+    expect(equivalentSource(cat, 'ABP102Y1', new Set(['JWU100Y1']))).toBe('JWU100Y1');
+    expect(satisfiedSet(cat, new Set(['ABP102Y1'])).has('WDW102Y1')).toBe(true);
+    expect(courseStatus(cat, 'ABP200H1', new Set(['WDW102Y1']))).toBe('available');
+  });
+
+  it('shows a course once when both its numbers are listed', () => {
+    expect(formatReq(cat.courses.get('ANT406H1')!.req)).toBe('ANT200Y1 AND ARH205H1');
+  });
+
+  it('leaves a number shared by several current courses as it is', () => {
+    expect(cat.renamed.has('OLD100Y1')).toBe(false);
+    expect(formatReq(cat.courses.get('XYZ300H1')!.req)).toBe('OLD100Y1');
+  });
+});

@@ -21,6 +21,25 @@ interface Props {
   routeFor: string | null;
   onShowRoute: (code: string | null) => void;
   suggestions: Suggestion[];
+  /** course descriptions; null while they're still loading */
+  descriptions: Map<string, string> | null;
+}
+
+/** Each calendar's site, by the division names in the data (see backend/scripts/fetch-courses.mjs). */
+const CALENDAR_SITE: Record<string, string> = {
+  'Arts and Science': 'https://artsci.calendar.utoronto.ca',
+  'UofT Mississauga': 'https://utm.calendar.utoronto.ca',
+  'UofT Scarborough': 'https://utsc.calendar.utoronto.ca',
+  'Applied Science & Engineering': 'https://engineering.calendar.utoronto.ca',
+  Music: 'https://music.calendar.utoronto.ca',
+  'Kinesiology and Physical Education': 'https://kpe.calendar.utoronto.ca',
+  'Architecture, Landscape, and Design': 'https://daniels.calendar.utoronto.ca',
+};
+
+/** The course's own page in its official calendar, or a search when we don't know which calendar. */
+function calendarUrl(code: string, division?: string) {
+  const site = division && CALENDAR_SITE[division];
+  return site ? `${site}/course/${code.toLowerCase()}` : `https://www.google.com/search?q=${encodeURIComponent(`${code} site:calendar.utoronto.ca`)}`;
 }
 
 const STATUS_TEXT: Record<Status, string> = {
@@ -44,7 +63,9 @@ export function Inspector({
   routeFor,
   onShowRoute,
   suggestions,
+  descriptions,
 }: Props) {
+  const description = descriptions?.get(code);
   const suggestion = suggestions.find((s) => s.code === code);
   const onMap = targets.includes(code);
   const course = catalog.courses.get(code);
@@ -132,15 +153,23 @@ export function Inspector({
           </div>
         )}
         {status === 'equivalent' && (
-          <p className="mt-3 rounded-lg border border-teal-900 bg-teal-950/40 p-2.5 text-[11px] leading-relaxed text-teal-200/90">
-            You completed <span className="font-mono font-semibold">{equivalentSource(catalog, code, done)}</span>, the same course on
-            another campus, so this counts for prerequisites. Check with the department if it matters for your program.
-          </p>
+          <EquivalentNote catalog={catalog} code={code} source={equivalentSource(catalog, code, done)} />
         )}
         {!course && (
-          <p className="mt-3 rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400">
-            This course is referenced as a prerequisite but isn't in the scraped catalog (year-long "Y" courses are often missing). You can still mark it completed.
-          </p>
+          <div className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400">
+            <p>
+              Other courses still list this as a prerequisite, but it isn't in the current UofT calendars: it has probably been
+              retired. If you took it, mark it completed and it will count wherever it's listed.
+            </p>
+            <a
+              href={calendarUrl(code)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200"
+            >
+              Search the calendars <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
         )}
       </div>
 
@@ -205,10 +234,16 @@ export function Inspector({
 
           <Unlocks catalog={catalog} code={code} done={done} onSelect={onSelect} />
 
-          {course.description && (
+          {descriptions === null ? (
             <Section title="Description">
-              <p className="text-xs leading-relaxed text-slate-300">{course.description}</p>
+              <p className="text-xs text-slate-500">Loading…</p>
             </Section>
+          ) : (
+            description && (
+              <Section title="Description">
+                <p className="text-xs leading-relaxed text-slate-300">{description}</p>
+              </Section>
+            )
           )}
 
           {course.breadth.length > 0 && (
@@ -224,16 +259,28 @@ export function Inspector({
           )}
 
           <a
-            href={`https://www.google.com/search?q=${encodeURIComponent(`${code} site:utoronto.ca`)}`}
+            href={calendarUrl(code, course.division)}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-300"
+            className="inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200"
           >
-            Find in the official calendar <ExternalLink className="h-3 w-3" />
+            View in the official calendar <ExternalLink className="h-3 w-3" />
           </a>
         </>
       )}
     </div>
+  );
+}
+
+/** Why a course counts as completed: its old number, or the same course on another campus. */
+function EquivalentNote({ catalog, code, source }: { catalog: Catalog; code: string; source?: string }) {
+  const renumbered = source && (catalog.renamed.get(source) === code || catalog.renamed.get(code) === source);
+  return (
+    <p className="mt-3 rounded-lg border border-teal-900 bg-teal-950/40 p-2.5 text-[11px] leading-relaxed text-teal-200/90">
+      You completed <span className="font-mono font-semibold">{source}</span>,{' '}
+      {renumbered ? 'the same course under its other number' : 'the same course on another campus'}, so this counts for
+      prerequisites. Check with the department if it matters for your program.
+    </p>
   );
 }
 
