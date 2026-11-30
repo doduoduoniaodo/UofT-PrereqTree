@@ -53,7 +53,8 @@ describe.skipIf(!existsSync(FILE))('real catalog data', () => {
     const r = findRoute(cat, 'CSC373H1', new Set());
     expect(r.possible).toBe(true);
     expect(r.steps.at(-1)).toEqual(['CSC373H1']);
-    expect(r.before).toContain('CSC263H1');
+    // CSC373H1 needs CSC263H1 or CSC265H1
+    expect(r.before.some((c) => c === 'CSC263H1' || c === 'CSC265H1')).toBe(true);
     for (const c of r.before) {
       expect(c.endsWith('1')).toBe(true);
       expect(cat.courses.get(c)?.division).toBe(cat.courses.get('CSC373H1')!.division);

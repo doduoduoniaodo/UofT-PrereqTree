@@ -118,8 +118,8 @@ export function buildCatalog(data: CourseData[], fetchedAt?: string): Catalog {
   const courses = new Map<string, Course>();
   const unlocks = new Map<string, string[]>();
   for (const r of raw) {
-    const { req, hasNotes, conditions } = parsePrereq(r.prereq, resolve);
-    const rec = parsePrereq(r.recommended, resolve);
+    const { req, hasNotes, conditions } = parsePrereq(r.prereq, resolve, r.code);
+    const rec = parsePrereq(r.recommended, resolve, r.code);
     const course: Course = {
       ...r,
       req,
@@ -127,7 +127,7 @@ export function buildCatalog(data: CourseData[], fetchedAt?: string): Catalog {
       conditions,
       recReq: rec.req,
       recConditions: rec.conditions,
-      coreqReq: parsePrereq(r.coreq, resolve).req,
+      coreqReq: parsePrereq(r.coreq, resolve, r.code).req,
       exclusionCodes: [...new Set((r.exclusion.match(CODE_RE) || []).map(resolve))],
     };
     courses.set(r.code, course);

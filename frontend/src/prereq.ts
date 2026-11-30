@@ -52,6 +52,9 @@ const SEP_OP: Record<Sep, 'and' | 'or'> = { 0: 'and', 1: 'and', 2: 'or', 3: 'and
 type Tok = Span &
   ({ t: 'code'; v: string; grade?: string } | { t: 'open' } | { t: 'close' } | { t: 'sep'; v: Sep } | { t: 'text'; v: string });
 
+/** "Prerequisite for Faculty of Applied Science students:" starts an alternative set of requirements */
+const SECTION_RE = /\bPre-?requisites?\s+for\s+[^:]{3,120}:/i;
+
 const PCT = '(\\d+(?:\\.\\d+)?)\\s*%';
 const HIGHER = '(?:\\s*or\\s+(?:higher|above|better|more))?';
 
@@ -77,6 +80,37 @@ function gradeBeforeBrackets(text: string): string {
     }
     const inner = out.slice(open, close + 1).replace(new RegExp(CODE, 'g'), (code) => `${code}⟨${m[1]}%⟩`);
     out = out.slice(0, m.index) + inner + out.slice(close + 1);
+  }
+  return out;
+}
+
+/**
+ * Drop the calendar's "Note:" asides: "(Note: ANT208H1 is not accepted preparation)", "Notes:
+ * Students who have completed CSC240H1 must enrol in ...". They explain the requirement rather than
+ * being part of it, and the course codes they mention would otherwise turn into prerequisites.
+ * A bracketed note goes with its brackets; any other note runs until the next "Prerequisite for
+ * <students>:" section, or the end of the text.
+ */
+function stripNotes(text: string): string {
+  const re = /\bnotes?\s*:/i;
+  let out = text;
+  for (let guard = 0; guard < 20; guard++) {
+    const m = re.exec(out);
+    if (!m) break;
+    const bracket = /[([]\s*$/.exec(out.slice(0, m.index));
+    if (!bracket) {
+      const rest = out.slice(m.index);
+      const section = SECTION_RE.exec(rest);
+      out = `${out.slice(0, m.index)} ${section ? rest.slice(section.index) : ''}`;
+      continue;
+    }
+    let depth = 0;
+    let close = bracket.index;
+    for (; close < out.length; close++) {
+      if (out[close] === '(' || out[close] === '[') depth++;
+      else if ((out[close] === ')' || out[close] === ']') && --depth === 0) break;
+    }
+    out = `${out.slice(0, bracket.index)} ${out.slice(close + 1)}`;
   }
   return out;
 }
@@ -119,7 +153,8 @@ function normalize(text: string): string {
   );
 }
 
-function tokenize(text: string): Tok[] {
+/** @param isSelf the course whose requirement this is: mentions of it are just text */
+function tokenize(text: string, isSelf: (code: string) => boolean): Tok[] {
   const toks: Tok[] = [];
   let buf = '';
   let bufStart = 0;
@@ -135,6 +170,16 @@ function tokenize(text: string): Tok[] {
       CODE_RE.lastIndex = i;
       const m = CODE_RE.exec(text);
       if (m && !/[A-Za-z0-9]/.test(text[i + m[0].length] ?? '')) {
+        // A course is never its own prerequisite: "placement in FREA01H3 based on a placement
+        // test", "permission of the CSB397Y0 coordinator" are conditions, not courses.
+        if (isSelf(m[0])) {
+          if (!buf) bufStart = i;
+          buf += m[0];
+          i += m[0].length;
+          const g = GRADE_MARK.exec(text.slice(i));
+          if (g) i += g[0].length;
+          continue;
+        }
         flush(i);
         let end = i + m[0].length;
         const g = GRADE_MARK.exec(text.slice(end));
@@ -359,16 +404,23 @@ function resolveCodes(r: Req, known: (code: string) => string): Req {
   return { ...r, items };
 }
 
-export function parsePrereq(text: string, resolve: (code: string) => string = (c) => c): ParsedReq {
+/**
+ * @param resolve maps a code as written to the catalog's code (see catalog.ts)
+ * @param self the course this requirement belongs to: mentions of it are never prerequisites
+ */
+export function parsePrereq(text: string, resolve: (code: string) => string = (c) => c, self?: string): ParsedReq {
   if (!text || !text.trim()) return { req: null, hasNotes: false, conditions: [] };
   const flags = { notes: false };
+  const isSelf = (code: string) => self !== undefined && resolve(code) === self;
 
+  // Leave out "Note:" asides, unless the note is all there is (then it's the requirement).
+  const main = stripNotes(text);
   // "...; Prerequisite for Faculty of Applied Science students: ..." -> alternatives
-  const parts = normalize(text).split(/\bPre-?requisites?\s+for\s+[^:]{3,120}:/i);
+  const parts = normalize(/[A-Za-z0-9]/.test(main) ? main : text).split(SECTION_RE);
   const alts: Req[] = [];
   const conditions: string[] = [];
   for (const part of parts) {
-    const raw = parseLevel(tokenize(part), { i: 0 }, part);
+    const raw = parseLevel(tokenize(part, isSelf), { i: 0 }, part);
     if (!raw) continue;
     const { req, loose } = simplify(raw, flags);
     if (req) alts.push(req);

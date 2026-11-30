@@ -88,6 +88,45 @@ describe('parsePrereq — free-text requirements', () => {
   });
 });
 
+describe('parsePrereq — "Note:" asides and mentions of the course itself', () => {
+  it('ignores a trailing note and the courses it mentions', () => {
+    const text =
+      'minimum of 70% in CSC240H1/ (minimum of 85% in CSC236H1/ minimum of 85% in CSC236H5/ minimum of 85% in CSCB36H3, MAT377H1/ STA237H1/ STA247H1/ STA255H1/ STA257H1) Notes: Students who have completed CSC240H1 must enrol in MAT377H1/ STA237H1/ STA247H1/ STA255H1/ STA257H1 concurrently with CSC265H1, if they have not already completed one of those courses.';
+    const r = parsePrereq(text, undefined, 'CSC265H1');
+    expect(formatReq(r.req)).toBe(
+      'CSC240H1 OR ((CSC236H1 OR CSC236H5 OR CSCB36H3) AND (MAT377H1 OR STA237H1 OR STA247H1 OR STA255H1 OR STA257H1))',
+    );
+    expect(r.req?.notes).toBeUndefined();
+  });
+
+  it('ignores a bracketed note inside a list of alternatives', () => {
+    expect(fmt('STA220H1/ ECO220Y1 (note: ECO220Y1 may be taken as a co-requisite)/ STAB22H3')).toBe('STA220H1 OR ECO220Y1 OR STAB22H3');
+    expect(fmt('ECO375H1(70%)/ ECO374H1(80%), (NOTE: STA302H1 is not accepted preparation.)')).toBe('ECO375H1 OR ECO374H1');
+  });
+
+  it('keeps the "Prerequisite for <students>:" section that follows a note', () => {
+    const text =
+      'CSC263H1/ CSC265H1, STA237H1/ STA247H1. Notes: students in ASMAJ1446A may substitute CSC111H1 for CSC263H1. Prerequisite for Applied Science and Engineering students: ECE345H1/ ECE358H1; ECE302H1/ STA286H1';
+    expect(fmt(text)).toBe('((CSC263H1 OR CSC265H1) AND (STA237H1 OR STA247H1)) OR ((ECE345H1 OR ECE358H1) AND (ECE302H1 OR STA286H1))');
+  });
+
+  it('keeps a note that is the whole requirement as a condition', () => {
+    const r = parsePrereq('NOTE: All students enrolling for the first time must complete a language assessment questionnaire.');
+    expect(r.req).toBeNull();
+    expect(r.conditions).toHaveLength(1);
+  });
+
+  it('never makes a course its own prerequisite', () => {
+    const r = parsePrereq('FREA91Y3 or FREA99H3 or equivalent or placement in FREA01H3 based on the results of a department placement test.', undefined, 'FREA01H3');
+    expect(formatReq(r.req)).toBe('FREA91Y3 OR FREA99H3');
+    expect(r.req?.notes?.map((n) => n.text)).toEqual(['Equivalent or placement in FREA01H3 based on the results of a department placement test']);
+    // also when the mention resolves to the course (e.g. written without the campus digit)
+    expect(collectCodes(parsePrereq('BIO230H1 and permission of the CSB397Y coordinator', (c) => (/\d$/.test(c) ? c : `${c}0`), 'CSB397Y0').req)).toEqual(
+      new Set(['BIO230H1']),
+    );
+  });
+});
+
 describe('evaluate / collectCodes', () => {
   const csc236 = parsePrereq(
     '(CSC148H1/ CSC148H5/ CSCA48H3; CSC165H1/ MAT102H5/ CSCA67H3/ MATA67H3)/ CSC111H1',
